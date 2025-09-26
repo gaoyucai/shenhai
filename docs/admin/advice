@@ -1,0 +1,64 @@
+下面是我建议优先优化的方向和具体可落地的改进点，按价值和实施难度分组，便于你挑选推进。
+
+安全与鉴权
+
+JWT 刷新与登出: 增加刷新令牌与黑名单/版本号失效机制；前端在 401/即将过期时透明刷新。涉及 src/main/java/com/example/admin/security/JwtUtil.java:1 与前端拦截器。
+角色-权限粒度: 从“基于角色字符串”细化到“权限点”（如 product.read/product.write），在菜单和路由上按权限点控制。强化 @PreAuthorize 使用，提供鉴权失败的统一提示。
+密码安全策略: 强度校验、失败锁定、密码到期、历史密码禁止复用；/api/admin/users 支持强制重置。
+CORS 收敛: 生产将 app.cors.allowed-origins 改为明确域名，避免 *。
+数据与接口
+
+DTO/VO 输出: 不再直接返回 JPA 实体，防止暴露内部字段（如 password_hash），定义请求/响应模型，并做字段级校验。涉及所有 modules/**/controller。
+统一分页/过滤/排序: 所有列表接口支持 q（模糊搜索）、status/active、sort 参数；返回统一 meta。
+乐观锁与并发控制: 关键表加 @Version（乐观锁），避免多人编辑覆盖；支持“草稿/发布”工作流。
+软删除与回收站: 对于内容类实体（产品、方案、i18n）支持软删除，提供恢复与彻底删除。
+索引与约束: 针对高频查询字段（如 slug, is_active, sort_order）检查并补充 DB 索引，减少扫描。
+文件与富文本
+
+上传增强: 校验 MIME/尺寸/大小，按业务分目录；生成缩略图与 WebP；返回 width/height/size；失败回滚与清理。优化 src/main/java/com/example/admin/modules/media/UploadController.java:1。
+富文本编辑: 给产品/解决方案接入富文本（如 @vueup/vue-quill 或 wangeditor），图片粘贴自动上传，限制危险 HTML（XSS 防护）。
+静态资源: 增加 Nginx/OSS/CDN 存储策略，可配置切换本地/云存储；生成可过期的签名 URL（预签名）。
+可用性与体验
+
+菜单与面包屑: 顶部面包屑 + 页面标题组件；二级导航分组更清晰。
+列表增强: 批量操作（启停/删除/导出）、列筛选、保存视图（记忆上次筛选）。
+表单校验: 必填、长度、枚举、格式化；错误提示一致化；Tab 化表单布局（基础/多媒体/SEO）。
+实时反馈: 全局通知与错误边界，操作成功/失败的一致提示。
+监控与审计
+
+操作审计: 记录管理员登录/增删改行为（谁/何时/做了什么/前后差异）；页面提供审计查询。
+访问与性能: 接入结构化日志、链路 ID；Prometheus 指标（请求耗时、错误率）、健康检查。
+异常治理: 更细的异常码与文案（区分业务/系统/权限），便于前端精确处理。
+性能与稳定性
+
+N+1 查询: 列表页上的关联数据（如关联产品）尽量使用 JOIN/批量查询；JPA EntityGraph 或自写 Query。
+缓存与条件请求: 公共查询（分类、静态文案）加入缓存；E-Tag/Last-Modified 支持，节省带宽。
+批量写: 对列表顺序维护与关联保存支持批量接口，减少多次往返（方案-产品关联已做，可推广）。
+国际化与内容
+
+关联翻译: 在产品/方案详情编辑页，联动展示并编辑某些字段的多语言版本；支持导入/导出翻译字典。
+多语言校验: 防止同 key 同语言重复，提供冲突提示；完善 AdminI18nController 的校验与去重策略。
+开发与运维
+
+OpenAPI 标注: 控制器加注解生成更完整的文档与示例；Swagger UI 集成 JWT 授权按钮，便于测试。
+配置分环境: dev/staging/prod 三套配置与密钥管理（env/Secret Manager），关闭生产 debug 日志。
+CI/CD: 构建、测试、Lint、容器化（Dockerfile + docker-compose），一键部署。
+测试: 针对控制器与仓库加基础的单元/集成测试（MockMvc + Testcontainers），覆盖关键路径。
+安全细节补丁建议（针对现有代码）
+
+AdminVisitorController.java:1: 目前使用 JdbcTemplate + 参数占位，建议将 count 的参数构造与 page 分离，读写更清晰，防止维护误用。
+AdminI18nController.java:1: Double-brace 初始化不推荐，改为 ExampleMatcher + Example.of 的标准写法，或直接写 Specification/Query。
+SecurityConfig.java:1: 将 @EnableGlobalMethodSecurity 升级为新的 @EnableMethodSecurity（Spring Security 6+ 时），并补充 403 处理器以返回 JSON。
+UploadController.java:1: 增加 Content-Type 校验和扩展名白名单校验，限制可执行文件上传；记录上传人、来源模块。
+短期落地路线
+
+
+DTO/VO 改造 + 登录刷新令牌（后端 + 前端拦截器）
+上传强化（MIME/大小/缩略图）+ 富文本集成到“产品/解决方案”
+
+审计日志 + 统一分页/过滤/排序改造
+角色-权限点抽象 + 前端菜单基于权限点
+
+OpenAPI 完善 + Swagger 授权
+Prometheus 指标/健康检查 + 生产 CORS 收敛
+若时间允许，做 N+1 排查与关键索引核验
